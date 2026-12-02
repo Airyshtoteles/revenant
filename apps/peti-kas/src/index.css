@@ -1,22 +1,134 @@
 @import "tailwindcss" source("..");
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/newsreader/500.css";
+@import "@fontsource/newsreader/600.css";
+@import "@fontsource/space-grotesk/400.css";
+@import "@fontsource/space-grotesk/500.css";
 
-/* Phase 1 base surface (Requirement 14.3). Palette and font tokens arrive with the Phase 2 style tile. */
 @layer base {
+  /* Base surface literals (Requirements 14.3 and 14.4 read these two values, and the first
+     background-color in this file must be the paper surface). The paper token below is the name
+     components use. */
   html {
     background-color: #F4EFE6;
     color: #1C1917;
     font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --focus-ink: var(--color-ink-carbon);
   }
 
-  /* Headings take the steering heading face. No font file loads in Phase 1, so the generic serif renders. */
-  h1 {
+  /* Every interactive element: a 2 px ring in the surface's base ink, 2 px off the edge. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ink);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
     font-family: "Newsreader", ui-serif, serif;
   }
 
-  /* Figures (`<data>`) take the steering figure face with tabular numerals, so every digit has one width.
-     No font file loads in Phase 1, so the generic monospace renders. */
+  /* Figures take the figure face with tabular numerals, so every digit has one width. */
   data {
     font-family: "IBM Plex Mono", ui-monospace, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
+/* Surfaces and inks (ui-craft steering), each declared once. The default palette is removed so a
+   stray default color class builds nothing, and radii stop at 4 px so a large radius builds nothing. */
+@theme {
+  --color-*: initial;
+  --color-surface-paper: #F4EFE6;
+  --color-surface-slate-iron: #121417;
+  --color-surface-workbench: #0F1114;
+  --color-ink-carbon: #1C1917;
+  --color-ink-aluminum: #D7DCE2;
+  --color-ink-alive-paper: #1F6A43;
+  --color-ink-alive-dark: #52C48A;
+  --color-ink-undead-paper: #3E4C59;
+  --color-ink-undead-dark: #94A3B8;
+  --color-ink-resurrecting-paper: #92400E;
+  --color-ink-resurrecting-dark: #F59E0B;
+  --color-ink-conflict-paper: #9F1239;
+  --color-ink-conflict-dark: #FB7185;
+
+  --radius-*: initial;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+
+  --font-sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader", ui-serif, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Motion: mechanical and brief; transform and opacity only. Every use sits behind motion-safe:. */
+  --animate-stamp: stamp 120ms ease-out both;
+  --animate-halo-breathe: halo-breathe 1.2s ease-in-out infinite;
+  --animate-pulse-ab: pulse-ab 1.2s linear infinite;
+  --animate-pulse-ba: pulse-ba 1.2s linear infinite;
+
+  @keyframes stamp {
+    from {
+      transform: scale(1.04);
+    }
+    to {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes halo-breathe {
+    0%,
+    100% {
+      opacity: 0.25;
+    }
+    50% {
+      opacity: 0.6;
+    }
+  }
+
+  /* A pulse wrapper spans the conduit; its centered light travels from one end to the other. */
+  @keyframes pulse-ab {
+    from {
+      transform: translateX(-50%);
+    }
+    to {
+      transform: translateX(50%);
+    }
+  }
+
+  @keyframes pulse-ba {
+    from {
+      transform: translateX(50%);
+    }
+    to {
+      transform: translateX(-50%);
+    }
+  }
+}
+
+@layer components {
+  /* Dark surfaces (instrument bar, workbench) ring in aluminum; paper screens ring in carbon. */
+  .surface-dark {
+    --focus-ink: var(--color-ink-aluminum);
+  }
+
+  .surface-paper {
+    --focus-ink: var(--color-ink-carbon);
+  }
+
+  /* Undead grain: one static feTurbulence tile in the paper Undead ink (62 76 89). The overlay that
+     wears it is never animated and never stronger than 6% opacity. */
+  .undead-grain {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .243 0 0 0 0 .298 0 0 0 0 .349 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 160px 160px;
   }
 }
