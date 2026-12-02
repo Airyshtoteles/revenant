@@ -128,14 +128,15 @@ describe('MERGE_POLICY_DECLARATION', () => {
 });
 
 describe('package entry (src/index.ts)', () => {
-  it('exports exactly the runtime values listed in design C12 (Requirement 11.3)', () => {
+  it('exports exactly the runtime values listed in design C12 and the Phase 4 engine (Requirement 11.3)', () => {
     // Types are erased at run time, so the namespace holds only values. The internal modules
-    // (validation, ordering, seed data) stay out of the entry.
+    // (validation, ordering, seed data, replica model) stay out of the entry.
     const kinds = Object.fromEntries(Object.entries(core).map(([name, value]) => [name, typeof value]));
     expect(kinds).toStrictEqual({
       MERGE_POLICY_DECLARATION: 'object',
       MockRevenantEngine: 'function',
       RevenantEngineError: 'function',
+      YjsRevenantEngine: 'function',
       formatConflictReason: 'function',
       pickLwwWinner: 'function',
       resolveConflict: 'function',

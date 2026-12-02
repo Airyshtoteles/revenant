@@ -1,0 +1,13 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "verify-core-pbt",
+      "description": "Runs npm test, which holds the core property tests, when a file under packages/revenant-core/src is saved.",
+      "trigger": "PostFileSave",
+      "matcher": "packages[\\\\/]revenant-core[\\\\/]src[\\\\/].+\\.ts$",
+      "action": { "type": "command", "command": "npm test" },
+      "timeout": 180
+    }
+  ]
+}

@@ -1102,12 +1102,44 @@ describe('placeholder shell content and contrast (Requirements 14.1, 14.3, 14.4,
   }
 });
 
-/** The exact package names banned before Phase 4 (architecture steering, Requirement 31.6). */
+/** The exact package names of the Yjs and IndexedDB family (architecture steering, Requirement 31.6). */
 const PROHIBITED_SYNC_PACKAGES = new Set(['yjs', 'idb', 'dexie', 'localforage', 'fake-indexeddb']);
 
-/** Whether a package name is a banned Yjs or IndexedDB package: `yjs`, `y-*`, `@y-*`, or the set. */
+/** Whether a package name belongs to the Yjs and IndexedDB family: `yjs`, `y-*`, `@y-*`, or the set. */
 function isProhibitedSyncPackage(name) {
   return PROHIBITED_SYNC_PACKAGES.has(name) || /^y-/.test(name) || /^@y-/.test(name);
+}
+
+/**
+ * Phase 4 lifts the ban for exactly two packages, and only for core's runtime `dependencies`: the Yjs
+ * document model and its IndexedDB store. Every other member of the family stays banned everywhere.
+ */
+const PHASE_4_SYNC_PACKAGES = ['yjs', 'y-indexeddb'];
+
+/** Whether a manifest may declare a family package: only core's `dependencies` may hold the Phase 4 pair. */
+function allowedSyncDeclaration(manifestPath, field, name) {
+  return manifestPath === `${CORE_DIR}/package.json` && field === 'dependencies' && PHASE_4_SYNC_PACKAGES.includes(name);
+}
+
+/** Packages of paid or external AI services; no workspace declares or installs one (Requirement 8.6). */
+const AI_API_PACKAGE_RES = [
+  /^openai$/,
+  /^@openai\//,
+  /^@azure\/openai$/,
+  /^@anthropic-ai\//,
+  /^@google\/(?:generative-ai|genai)$/,
+  /^@google-cloud\/(?:vertexai|aiplatform)$/,
+  /^@mistralai\//,
+  /^@huggingface\/inference$/,
+  /^@aws-sdk\/client-bedrock/,
+  /^@ai-sdk\//,
+  /^@langchain\//,
+  /^(?:ai|langchain|cohere-ai|groq-sdk|replicate|together-ai)$/,
+];
+
+/** Whether a package name is a client of a paid or external AI service. */
+function isAiApiPackage(name) {
+  return AI_API_PACKAGE_RES.some((re) => re.test(name));
 }
 
 /** The dependency names declared across all four dependency fields of a manifest. */
@@ -1137,22 +1169,73 @@ function lockfilePackageNames(lock) {
   return names;
 }
 
-describe('no Yjs or IndexedDB packages before Phase 4 (Requirement 31.6)', () => {
-  it('no manifest declares a banned sync package (31.6)', () => {
-    const offenders = [];
-    for (const manifest of [ROOT_MANIFEST, `${CORE_DIR}/package.json`, ...APPS.map((app) => `${app.dir}/package.json`)]) {
-      for (const name of dependencyNamesInManifest(readJson(manifest))) {
-        if (isProhibitedSyncPackage(name)) {
-          offenders.push(`${manifest}: ${name}`);
+/** The lockfile packages (by name; workspaces by path) that list `name` as a dependency of any kind. */
+function lockfileDependents(lock, name) {
+  return Object.entries(lock.packages ?? {})
+    .filter(([, entry]) =>
+      [entry.dependencies, entry.optionalDependencies, entry.peerDependencies].some((deps) => deps && name in deps),
+    )
+    .map(([key]) => {
+      const marker = key.lastIndexOf('node_modules/');
+      return marker === -1 ? key : key.slice(marker + 'node_modules/'.length);
+    });
+}
+
+/**
+ * `idb` is the one other family package the lockfile may hold: vite-plugin-pwa installs the Workbox
+ * packages, and two of them (workbox-expiration, workbox-background-sync) depend on it. It is
+ * tolerated only while Workbox packages are its sole dependents; no workspace may declare it.
+ */
+function lockfileSyncOffenders(lock) {
+  return [...lockfilePackageNames(lock)].filter((name) => {
+    if (!isProhibitedSyncPackage(name) || PHASE_4_SYNC_PACKAGES.includes(name)) {
+      return false;
+    }
+    const dependents = lockfileDependents(lock, name);
+    return !(name === 'idb' && dependents.length > 0 && dependents.every((dependent) => /^workbox-/.test(dependent)));
+  });
+}
+
+/** Every manifest the sync and AI package checks read. */
+const ALL_MANIFESTS = [ROOT_MANIFEST, `${CORE_DIR}/package.json`, ...APPS.map((app) => `${app.dir}/package.json`)];
+
+/** Every `manifest: field: name` that `isBanned` flags, across all four dependency fields. */
+function declaredOffenders(isBanned, isAllowed = () => false) {
+  const offenders = [];
+  for (const manifest of ALL_MANIFESTS) {
+    const json = readJson(manifest);
+    for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
+      for (const name of Object.keys(json[field] ?? {})) {
+        if (isBanned(name) && !isAllowed(manifest, field, name)) {
+          offenders.push(`${manifest}: ${field}: ${name}`);
         }
       }
     }
+  }
+  return offenders;
+}
+
+describe('Yjs and IndexedDB packages stay inside core (Phase 4, Requirement 31.6)', () => {
+  it('only core declares yjs and y-indexeddb, and no manifest declares another sync package (31.6)', () => {
+    const offenders = declaredOffenders(isProhibitedSyncPackage, allowedSyncDeclaration);
     assert.deepEqual(offenders, [], `banned dependencies: ${offenders.join('; ')}`);
   });
 
-  it('the lockfile installs no banned sync package (31.6)', () => {
-    const offenders = [...lockfilePackageNames(readJson('package-lock.json'))].filter(isProhibitedSyncPackage);
+  it('the lockfile installs no sync package beyond yjs, y-indexeddb, and the idb that Workbox uses (31.6)', () => {
+    const offenders = lockfileSyncOffenders(readJson('package-lock.json'));
     assert.deepEqual(offenders, [], `banned installed packages: ${offenders.join(', ')}`);
+  });
+});
+
+describe('no paid or external AI API packages (Requirement 8.6)', () => {
+  it('no manifest declares an AI API client package (8.6)', () => {
+    const offenders = declaredOffenders(isAiApiPackage);
+    assert.deepEqual(offenders, [], `AI API dependencies: ${offenders.join('; ')}`);
+  });
+
+  it('the lockfile installs no AI API client package (8.6)', () => {
+    const offenders = [...lockfilePackageNames(readJson('package-lock.json'))].filter(isAiApiPackage);
+    assert.deepEqual(offenders, [], `installed AI API packages: ${offenders.join(', ')}`);
   });
 });
 
@@ -1410,6 +1493,49 @@ describe('workspace and app skeleton checks reject violations (fault injection, 
     }
     for (const name of ['y18n', 'yargs', 'yargs-parser', '@types/node', 'react']) {
       assert.ok(!isProhibitedSyncPackage(name), `${name} should not be flagged`);
+    }
+  });
+
+  it('Phase 4 allows yjs and y-indexeddb only as core runtime dependencies (31.6)', () => {
+    const core = `${CORE_DIR}/package.json`;
+    for (const name of ['yjs', 'y-indexeddb']) {
+      assert.ok(allowedSyncDeclaration(core, 'dependencies', name), `${name} should be allowed in core dependencies`);
+      assert.ok(!allowedSyncDeclaration(core, 'devDependencies', name), `${name} should not be a core devDependency`);
+      assert.ok(!allowedSyncDeclaration('apps/ronda/package.json', 'dependencies', name), `${name} should not be allowed in an app`);
+      assert.ok(!allowedSyncDeclaration(ROOT_MANIFEST, 'dependencies', name), `${name} should not be allowed at the root`);
+    }
+    for (const name of ['idb', 'dexie', 'localforage', 'fake-indexeddb', 'y-websocket', 'y-protocols', '@y-rb/core']) {
+      assert.ok(!allowedSyncDeclaration(core, 'dependencies', name), `${name} should stay banned in core`);
+    }
+  });
+
+  it('the lockfile tolerates idb only as a dependency of Workbox packages (31.6)', () => {
+    const lockWith = (dependents, extra = {}) => ({
+      packages: {
+        '': {},
+        'node_modules/yjs': {},
+        'node_modules/y-indexeddb': {},
+        'node_modules/idb': {},
+        ...Object.fromEntries(dependents.map((key) => [key, { dependencies: { idb: '^7.0.1' } }])),
+        ...extra,
+      },
+    });
+    assert.deepEqual(lockfileSyncOffenders(lockWith(['node_modules/workbox-expiration', 'node_modules/workbox-background-sync'])), []);
+    assert.deepEqual(lockfileSyncOffenders(lockWith(['node_modules/workbox-expiration', 'apps/ronda'])), ['idb']);
+    assert.deepEqual(lockfileSyncOffenders(lockWith(['node_modules/some-other-lib'])), ['idb']);
+    assert.deepEqual(lockfileSyncOffenders(lockWith([])), ['idb']);
+    assert.deepEqual(
+      lockfileSyncOffenders(lockWith(['node_modules/workbox-expiration'], { 'node_modules/dexie': {}, 'node_modules/y-websocket': {} })),
+      ['dexie', 'y-websocket'],
+    );
+  });
+
+  it('AI API client packages are flagged and look-alikes are not (8.6)', () => {
+    for (const name of ['openai', '@anthropic-ai/sdk', '@google/generative-ai', '@google/genai', 'ai', '@ai-sdk/openai', 'langchain', '@langchain/core', 'cohere-ai']) {
+      assert.ok(isAiApiPackage(name), `${name} should be flagged`);
+    }
+    for (const name of ['react', 'ajv', 'airtable', 'ai-lib', 'yjs', 'workbox-build', '@types/node']) {
+      assert.ok(!isAiApiPackage(name), `${name} should not be flagged`);
     }
   });
 
@@ -1858,9 +1984,12 @@ function uiFrameworkPackages(manifest) {
   );
 }
 
-/** Whether a manifest has a `dependencies` field. Core has none: zero runtime dependencies (design C5). */
-function declaresDependenciesField(manifest) {
-  return Object.hasOwn(manifest, 'dependencies');
+/**
+ * The runtime `dependencies` of a manifest beyond the two Phase 4 packages. Core's runtime
+ * dependencies are exactly `yjs` and `y-indexeddb` (design C5, Phase 4); anything else is a fault.
+ */
+function unexpectedRuntimeDependencies(manifest) {
+  return Object.keys(manifest.dependencies ?? {}).filter((name) => !PHASE_4_SYNC_PACKAGES.includes(name));
 }
 
 /** Faults in the core manifest's identity: its package name and an `exports` map with only `.` (design C5). */
@@ -1887,12 +2016,16 @@ describe('core package files and manifest (Requirements 11.1, 11.2, 11.4)', () =
     assert.deepEqual(faults, [], `${CORE_DIR}/package.json: ${faults.join('; ')}`);
   });
 
-  it('core package.json has no dependencies field (11.4)', () => {
-    assert.equal(
-      declaresDependenciesField(readJson(`${CORE_DIR}/package.json`)),
-      false,
-      `${CORE_DIR}/package.json declares runtime dependencies`,
+  it('core package.json has exactly yjs and y-indexeddb as runtime dependencies (11.4)', () => {
+    const manifest = readJson(`${CORE_DIR}/package.json`);
+    assert.deepEqual(
+      unexpectedRuntimeDependencies(manifest),
+      [],
+      `${CORE_DIR}/package.json declares runtime dependencies beyond yjs and y-indexeddb`,
     );
+    for (const name of PHASE_4_SYNC_PACKAGES) {
+      assert.ok(name in (manifest.dependencies ?? {}), `${CORE_DIR}/package.json dependencies lack ${name}`);
+    }
   });
 
   it('core package.json declares no React, React DOM, Vite, or Tailwind CSS package (11.4)', () => {
@@ -1903,6 +2036,7 @@ describe('core package files and manifest (Requirements 11.1, 11.2, 11.4)', () =
 
 const CONTRACTS = `${CORE_DIR}/src/contracts.ts`;
 const MOCK_ENGINE = `${CORE_DIR}/src/mock-engine.ts`;
+const YJS_ENGINE = `${CORE_DIR}/src/yjs-engine.ts`;
 
 /** Keywords that start a module-level declaration after `export` (and its modifiers). */
 const DECLARATION_KEYWORDS = new Set(['class', 'const', 'enum', 'function', 'interface', 'let', 'namespace', 'type', 'var']);
@@ -1981,24 +2115,25 @@ function implementsClause(tokens, classIndex) {
 }
 
 /**
- * Faults of the Mock_Engine declaration (design C11): `mock-engine.ts` must declare
- * `export class MockRevenantEngine implements RevenantEngine`, with `RevenantEngine` imported from
- * `./contracts`. The core Type_Check then proves that the class satisfies the interface
- * (Requirement 31.1); no type-level test can see the `implements` clause itself.
+ * Faults of an engine class declaration (design C11, Phase 4): `mock-engine.ts` must declare
+ * `export class MockRevenantEngine implements RevenantEngine` and `yjs-engine.ts` the same for
+ * `YjsRevenantEngine`, with `RevenantEngine` imported from `./contracts`. The core Type_Check then
+ * proves that the class satisfies the interface (Requirement 31.1); no type-level test can see the
+ * `implements` clause itself.
  */
-function mockEngineDeclarationFaults(source) {
+function engineClassFaults(source, className = 'MockRevenantEngine') {
   const { tokens } = tokenize(source);
-  const at = tokens.findIndex((_, index) => spellsAt(tokens, index, ['class', 'MockRevenantEngine']));
+  const at = tokens.findIndex((_, index) => spellsAt(tokens, index, ['class', className]));
   if (at === -1) {
-    return ['declares no class MockRevenantEngine'];
+    return [`declares no class ${className}`];
   }
   const faults = [];
   if (!isToken(tokens[at - 1], 'ident', 'export')) {
-    faults.push('MockRevenantEngine is not exported where it is declared');
+    faults.push(`${className} is not exported where it is declared`);
   }
   const names = implementsClause(tokens, at);
   if (!names.includes('RevenantEngine')) {
-    faults.push(`MockRevenantEngine implements ${names.length > 0 ? names.join(', ') : 'nothing'}, not RevenantEngine`);
+    faults.push(`${className} implements ${names.length > 0 ? names.join(', ') : 'nothing'}, not RevenantEngine`);
   }
   const imported = scanModuleSpecifiers(source).some(
     (entry) => entry.specifier === './contracts' && entry.bindings.includes('RevenantEngine'),
@@ -2026,8 +2161,23 @@ describe('data contract and mock engine declarations (Requirements 15.5, 31.1, 3
   });
 
   it('mock-engine.ts declares export class MockRevenantEngine implements RevenantEngine (31.1)', () => {
-    const faults = mockEngineDeclarationFaults(readText(MOCK_ENGINE));
+    const faults = engineClassFaults(readText(MOCK_ENGINE));
     assert.deepEqual(faults, [], `mock-engine.ts: ${faults.join('; ')}`);
+  });
+
+  it('yjs-engine.ts declares export class YjsRevenantEngine implements RevenantEngine (31.1)', () => {
+    const faults = engineClassFaults(readText(YJS_ENGINE), 'YjsRevenantEngine');
+    assert.deepEqual(faults, [], `yjs-engine.ts: ${faults.join('; ')}`);
+  });
+
+  it('contracts.ts names no Yjs_Engine type either (31.2)', () => {
+    const yjsEngineNames = exportedDeclarationNames(tokenize(readText(YJS_ENGINE)).tokens);
+    assert.ok(
+      yjsEngineNames.includes('YjsRevenantEngine') && yjsEngineNames.includes('YjsEngineConfig'),
+      `yjs-engine.ts exports read as ${JSON.stringify(yjsEngineNames)}`,
+    );
+    const faults = contractFaults(readText(CONTRACTS), yjsEngineNames);
+    assert.deepEqual(faults, [], `contracts.ts: ${faults.join('; ')}`);
   });
 });
 
@@ -2055,10 +2205,13 @@ function engineModuleFaults(source) {
   return faults;
 }
 
-/** The paths among `files` (`[path, text]` pairs), other than `compositionModule`, whose text names `MockRevenantEngine`. */
-function mockEngineMentions(files, compositionModule) {
+/** The concrete engines an app's Engine_Composition_Module may name (Phase 4 uses the second). */
+const CONCRETE_ENGINE_NAMES = ['MockRevenantEngine', 'YjsRevenantEngine'];
+
+/** The paths among `files` (`[path, text]` pairs), other than `compositionModule`, whose text names a concrete engine. */
+function concreteEngineMentions(files, compositionModule) {
   return files
-    .filter(([file, text]) => file !== compositionModule && text.includes('MockRevenantEngine'))
+    .filter(([file, text]) => file !== compositionModule && CONCRETE_ENGINE_NAMES.some((name) => text.includes(name)))
     .map(([file]) => file);
 }
 
@@ -2080,11 +2233,11 @@ describe('engine composition modules (Requirements 31.3, 31.4)', () => {
       assert.deepEqual(faults, [], `${compositionModule}: ${faults.join('; ')}`);
     });
 
-    it(`${app.name} names MockRevenantEngine only in src/engine.ts (31.4)`, () => {
+    it(`${app.name} names a concrete engine only in src/engine.ts (31.4)`, () => {
       const files = appFilesWithText(app);
       assert.ok(files.some(([file]) => file === `${app.dir}/src/App.tsx`), `no files read under ${app.dir}`);
-      const mentions = mockEngineMentions(files, compositionModule);
-      assert.deepEqual(mentions, [], `MockRevenantEngine appears in ${mentions.join(', ')}`);
+      const mentions = concreteEngineMentions(files, compositionModule);
+      assert.deepEqual(mentions, [], `a concrete engine is named in ${mentions.join(', ')}`);
     });
   }
 });
@@ -2112,23 +2265,23 @@ function scriptFilesUnder(relativeDir) {
 const IMPORT_TABLE = [
   {
     area: 'core src',
-    title: 'core src imports only its own files (8.4, 11.5)',
+    title: 'core src imports only its own files, yjs, and y-indexeddb (8.4, 11.5)',
     workspace: CORE_DIR,
     covers: (file) => file.startsWith(`${CORE_DIR}/src/`),
     files: () => scriptFilesUnder(`${CORE_DIR}/src`),
     own: [`${CORE_DIR}/src`],
-    packages: [],
-    expected: ['./contracts', './mock-engine'],
+    packages: [...PHASE_4_SYNC_PACKAGES],
+    expected: ['./contracts', './mock-engine', './replica-model', './yjs-engine', 'yjs', 'y-indexeddb'],
   },
   {
     area: 'core tests and vitest.config.ts',
-    title: 'core tests and vitest.config.ts import only core files, vitest, and fast-check (8.4, 11.5)',
+    title: 'core tests and vitest.config.ts import only core files, vitest, fast-check, and yjs (8.4, 11.5)',
     workspace: CORE_DIR,
     covers: (file) => file.startsWith(`${CORE_DIR}/test/`) || file === `${CORE_DIR}/vitest.config.ts`,
     files: () => [...scriptFilesUnder(`${CORE_DIR}/test`), `${CORE_DIR}/vitest.config.ts`],
     own: [`${CORE_DIR}/src`, `${CORE_DIR}/test`],
-    packages: ['vitest', 'vitest/config', 'fast-check'],
-    expected: ['vitest', 'vitest/config', 'fast-check', '../src/index'],
+    packages: ['vitest', 'vitest/config', 'fast-check', 'yjs'],
+    expected: ['vitest', 'vitest/config', 'fast-check', 'yjs', '../src/index'],
   },
   ...APPS.flatMap((app) => [
     {
@@ -2143,13 +2296,13 @@ const IMPORT_TABLE = [
     },
     {
       area: `${app.name} vite.config.ts`,
-      title: `${app.name} vite.config.ts imports only vite and the two Vite plugins (12.6)`,
+      title: `${app.name} vite.config.ts imports only vite and the three Vite plugins (12.6)`,
       workspace: app.dir,
       covers: (file) => file === `${app.dir}/vite.config.ts`,
       files: () => [`${app.dir}/vite.config.ts`],
       own: [],
-      packages: ['vite', '@vitejs/plugin-react', '@tailwindcss/vite'],
-      expected: ['vite', '@vitejs/plugin-react', '@tailwindcss/vite'],
+      packages: ['vite', '@vitejs/plugin-react', '@tailwindcss/vite', 'vite-plugin-pwa'],
+      expected: ['vite', '@vitejs/plugin-react', '@tailwindcss/vite', 'vite-plugin-pwa'],
     },
   ]),
 ];
@@ -2419,8 +2572,12 @@ describe('engine boundary and import checks reject violations (fault injection, 
   it('core src importing a package, a Node built-in, or a test file is rejected (11.5)', () => {
     const file = `${CORE_DIR}/src/injected.ts`;
     assert.deepEqual(importTableFaults(file, "import type { LedgerEntry } from './contracts';\nexport * from './errors';"), []);
-    assertOneViolation(file, "import { useState } from 'react';", /core src may import no packages/);
-    assertOneViolation(file, "import { MockRevenantEngine } from '@revenant/core';", /core src may import no packages/);
+    // Phase 4: yjs and y-indexeddb are the only packages core src may import.
+    assert.deepEqual(importTableFaults(file, "import * as Y from 'yjs';\nimport { IndexeddbPersistence } from 'y-indexeddb';"), []);
+    assertOneViolation(file, "import { useState } from 'react';", /core src may import only yjs, y-indexeddb/);
+    assertOneViolation(file, "import { openDB } from 'idb';", /core src may import only yjs, y-indexeddb/);
+    assertOneViolation(file, "import { WebsocketProvider } from 'y-websocket';", /core src may import only yjs, y-indexeddb/);
+    assertOneViolation(file, "import { MockRevenantEngine } from '@revenant/core';", /core src may import only yjs, y-indexeddb/);
     assertOneViolation(file, "import { readFileSync } from 'node:fs';", /may not import Node built-in modules/);
     assertOneViolation(file, "import { createHarness } from '../test/support/harness';", /outside packages\/revenant-core\/src/);
   });
@@ -2482,7 +2639,12 @@ describe('engine boundary and import checks reject violations (fault injection, 
     assert.deepEqual(importTableFaults(file, readText(file)), []);
     assertOneViolation(file, "import { App } from './src/App';", /may not import app source files/);
     assertOneViolation(file, "import { fileURLToPath } from 'node:url';", /may not import Node built-in modules/);
-    assertOneViolation(file, "import react from 'react';", /may import only vite, @vitejs\/plugin-react, @tailwindcss\/vite/);
+    assertOneViolation(
+      file,
+      "import react from 'react';",
+      /may import only vite, @vitejs\/plugin-react, @tailwindcss\/vite, vite-plugin-pwa/,
+    );
+    assertOneViolation(file, "import { VitePWA } from 'vite-plugin-pwa/client';", /may import only/);
   });
 
   it('a relative path that leaves the workspace or the repository is rejected (8.4)', () => {
@@ -2535,9 +2697,15 @@ describe('engine boundary and import checks reject violations (fault injection, 
     assert.deepEqual(undeclaredImportFaults(`${CORE_DIR}/vitest.config.ts`, "import { defineConfig } from 'vitest/config';", coreManifest), []);
   });
 
-  it('a dependencies field or a React, Vite, or Tailwind CSS package fails the core manifest checks (11.4)', () => {
-    assert.equal(declaresDependenciesField(coreManifest), false);
-    assert.equal(declaresDependenciesField({ ...coreManifest, dependencies: {} }), true);
+  it('a runtime dependency beyond yjs and y-indexeddb, or a React, Vite, or Tailwind CSS package, fails the core manifest checks (11.4)', () => {
+    assert.deepEqual(unexpectedRuntimeDependencies(coreManifest), []);
+    assert.deepEqual(unexpectedRuntimeDependencies({ ...coreManifest, dependencies: {} }), []);
+    for (const name of ['react', 'idb', 'y-websocket', 'openai']) {
+      assert.deepEqual(
+        unexpectedRuntimeDependencies({ ...coreManifest, dependencies: { ...coreManifest.dependencies, [name]: '*' } }),
+        [name],
+      );
+    }
     for (const [field, name] of [
       ['dependencies', 'react'],
       ['devDependencies', 'react-dom'],
@@ -2579,21 +2747,21 @@ describe('engine boundary and import checks reject violations (fault injection, 
   });
 
   it('a MockRevenantEngine without implements RevenantEngine is caught (31.1)', () => {
-    assert.deepEqual(mockEngineDeclarationFaults(mockEngine), []);
+    assert.deepEqual(engineClassFaults(mockEngine), []);
     assert.deepEqual(
-      mockEngineDeclarationFaults(mockEngine.replace(' implements RevenantEngine', '\n  implements\n    RevenantEngine')),
+      engineClassFaults(mockEngine.replace(' implements RevenantEngine', '\n  implements\n    RevenantEngine')),
       [],
     );
     assert.match(
-      mockEngineDeclarationFaults(mockEngine.replace(' implements RevenantEngine', '')).join('; '),
+      engineClassFaults(mockEngine.replace(' implements RevenantEngine', '')).join('; '),
       /implements nothing, not RevenantEngine/,
     );
     assert.match(
-      mockEngineDeclarationFaults(mockEngine.replace('export class MockRevenantEngine', 'class MockRevenantEngine')).join('; '),
+      engineClassFaults(mockEngine.replace('export class MockRevenantEngine', 'class MockRevenantEngine')).join('; '),
       /not exported/,
     );
     assert.match(
-      mockEngineDeclarationFaults(mockEngine.replace('  RevenantEngine,\n', '')).join('; '),
+      engineClassFaults(mockEngine.replace('  RevenantEngine,\n', '')).join('; '),
       /not imported from \.\/contracts/,
     );
   });
@@ -2603,19 +2771,23 @@ describe('engine boundary and import checks reject violations (fault injection, 
     for (const [broken, reason] of [
       [petiEngine.replace(': RevenantEngine', ''), /no "export const engine: RevenantEngine = \.\.\." declaration/],
       [petiEngine.replace('export const engine', 'const engine'), /no "export const engine/],
-      [petiEngine.replace('= new MockRevenantEngine()', '= createEngine()'), /does not create the engine instance with new/],
+      [petiEngine.replace(/= new YjsRevenantEngine\([^)]*\)/, '= createEngine()'), /does not create the engine instance with new/],
       [petiEngine.replace('type RevenantEngine', 'type RevenantEngine as Engine'), /does not import RevenantEngine from @revenant\/core/],
     ]) {
       assert.match(engineModuleFaults(broken).join('; '), reason);
     }
   });
 
-  it('a MockRevenantEngine mention outside src/engine.ts is caught (31.4)', () => {
+  it('a concrete engine mention outside src/engine.ts is caught (31.4)', () => {
     const files = [
       ['apps/ronda/src/engine.ts', readText('apps/ronda/src/engine.ts')],
-      ['apps/ronda/src/App.tsx', '// Renders a MockRevenantEngine snapshot.\nexport function App() { return null; }'],
+      ['apps/ronda/src/App.tsx', '// Renders a YjsRevenantEngine snapshot.\nexport function App() { return null; }'],
+      ['apps/ronda/src/old.ts', '// Phase 1 used MockRevenantEngine.'],
       ['apps/ronda/index.html', '<title>Ronda</title>'],
     ];
-    assert.deepEqual(mockEngineMentions(files, 'apps/ronda/src/engine.ts'), ['apps/ronda/src/App.tsx']);
+    assert.deepEqual(concreteEngineMentions(files, 'apps/ronda/src/engine.ts'), [
+      'apps/ronda/src/App.tsx',
+      'apps/ronda/src/old.ts',
+    ]);
   });
 });

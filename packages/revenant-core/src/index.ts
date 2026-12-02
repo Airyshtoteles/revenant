@@ -5,3 +5,11 @@ export type { ConflictInput, FieldEdit, LwwOutcome } from './conflict-resolver';
 export { RevenantEngineError } from './errors';
 export { MockRevenantEngine } from './mock-engine';
 export type { MockEngineConfig } from './mock-engine';
+export { YjsRevenantEngine } from './yjs-engine';
+export type {
+  DocPersistence,
+  PersistenceFactory,
+  TabChannel,
+  TabChannelFactory,
+  YjsEngineConfig,
+} from './yjs-engine';
