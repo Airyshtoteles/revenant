@@ -1,0 +1,17 @@
+# Dependencies
+node_modules
+
+# Build output and Vite caches
+dist
+.vite
+
+# Local environment files and secrets
+.env*
+
+# OS metadata
+.DS_Store
+
+# Other AI tool folders (Kiro files under .kiro/ stay tracked)
+.antigravity/
+.gemini/
+.claude/

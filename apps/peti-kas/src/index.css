@@ -1,0 +1,22 @@
+@import "tailwindcss" source("..");
+
+/* Phase 1 base surface (Requirement 14.3). Palette and font tokens arrive with the Phase 2 style tile. */
+@layer base {
+  html {
+    background-color: #F4EFE6;
+    color: #1C1917;
+    font-family: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  /* Headings take the steering heading face. No font file loads in Phase 1, so the generic serif renders. */
+  h1 {
+    font-family: "Newsreader", ui-serif, serif;
+  }
+
+  /* Figures (`<data>`) take the steering figure face with tabular numerals, so every digit has one width.
+     No font file loads in Phase 1, so the generic monospace renders. */
+  data {
+    font-family: "IBM Plex Mono", ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}

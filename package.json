@@ -1,0 +1,22 @@
+{
+  "name": "revenant",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "engines": { "node": "^22.12.0 || ^24.0.0 || >=26.0.0" },
+  "scripts": {
+    "dev": "concurrently --kill-others --names peti-kas,ronda \"npm:dev:peti-kas\" \"npm:dev:ronda\"",
+    "dev:peti-kas": "npm run dev --workspace @revenant/peti-kas",
+    "dev:ronda": "npm run dev --workspace @revenant/ronda",
+    "typecheck": "npm run typecheck --workspaces",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "check:repo": "node --test scripts/foundation-checks.test.mjs",
+    "verify": "npm run typecheck && npm test && npm run build && npm run check:repo"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "concurrently": "^10.0.7",
+    "typescript": "~7.0.2"
+  }
+}
