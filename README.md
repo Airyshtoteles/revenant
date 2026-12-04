@@ -3,9 +3,9 @@
 > **"Apps that don't die when the signal dies."**  
 > Built for **Kiroween 2026 (Skeleton Crew Track)** — an offline-first TypeScript monorepo proving that a single shared local-first engine and deterministic conflict-resolution layer can power two completely distinct real-world applications without relying on cloud servers or paid APIs.
 
-- **Live App 1 — Peti Kas (Offline Night-Market Cashbox):** `[PASTE_VERCEL_URL_PETI_KAS]`
-- **Live App 2 — Ronda (Offline Neighborhood Night-Watch Log):** `[PASTE_VERCEL_URL_RONDA]`
-- **Demo Video (< 3 min):** `[PASTE_YOUTUBE_VIDEO_URL]`
+- **Live App 1 — Peti Kas (Offline Night-Market Cashbox):** `https://revenant-peti-kas.vercel.app/`
+- **Live App 2 — Ronda (Offline Neighborhood Night-Watch Log):** `https://ronda-six-alpha.vercel.app/`
+- **Demo Video (< 3 min):** `https://youtu.be/yQlE8ap4Wls?si=B5pEpvCj5wba-y9m`
 
 ---
 
