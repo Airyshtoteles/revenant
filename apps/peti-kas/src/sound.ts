@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
-// Tactile sound cues built from the Web Audio API alone: no audio files, no libraries. Every cue is
-// short and quiet. Browsers keep an AudioContext suspended until a user gesture, so the context is
-// created on the first cue, which is always called from a click or key handler.
+// Procedural sound for Peti Kas, built from the Web Audio API alone: no audio files, no libraries.
+// Every cue is short and quiet, and each is layered from a few oscillators and filtered noise.
+// Browsers keep audio locked until a user gesture, so the first pointer or key press anywhere on the
+// page creates and resumes the context, and a cue played later (a chord when a merge ends) is heard.
+// Mute silences every cue.
 
-export type SoundCue = 'clack' | 'thud' | 'chime';
+export type SoundCue = 'clack' | 'commit' | 'clink' | 'drawer' | 'thud' | 'chime';
 
 const STORAGE_KEY = 'peti-kas:sound-muted';
 
@@ -48,6 +50,24 @@ function audioContext(): AudioContext | null {
   return context;
 }
 
+// Autoplay unlock: gestures create the context and ask it to run. Listening stops once it runs.
+const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'keydown'] as const;
+
+function unlock(): void {
+  const ctx = audioContext();
+  if (ctx !== null && ctx.state === 'running') {
+    for (const type of UNLOCK_EVENTS) window.removeEventListener(type, unlock, true);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  for (const type of UNLOCK_EVENTS) window.addEventListener(type, unlock, { capture: true, passive: true });
+}
+
+// ---------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------
+
 /** A burst of white noise, `seconds` long, as a one-shot source. */
 function noiseSource(ctx: AudioContext, seconds: number): AudioBufferSourceNode {
   const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
@@ -68,64 +88,129 @@ function envelope(ctx: AudioContext, at: number, peak: number, seconds: number):
   return gain;
 }
 
-/** Mechanical key clack: a bright noise tick over a short low knock. */
-function clack(ctx: AudioContext): void {
-  const at = ctx.currentTime;
-  const tick = noiseSource(ctx, 0.06);
-  const band = ctx.createBiquadFilter();
-  band.type = 'bandpass';
-  band.frequency.value = 2400;
-  band.Q.value = 1.1;
-  tick.connect(band).connect(envelope(ctx, at, 0.1, 0.05)).connect(ctx.destination);
-  tick.start(at);
-
-  const knock = ctx.createOscillator();
-  knock.type = 'sine';
-  knock.frequency.setValueAtTime(190, at);
-  knock.frequency.exponentialRampToValueAtTime(110, at + 0.04);
-  knock.connect(envelope(ctx, at, 0.09, 0.05)).connect(ctx.destination);
-  knock.start(at);
-  knock.stop(at + 0.06);
+interface ToneSpec {
+  readonly type: OscillatorType;
+  readonly from: number;
+  /** Pitch the tone slides to over most of its length. Omit for a steady pitch. */
+  readonly to?: number;
+  readonly at: number;
+  readonly peak: number;
+  readonly seconds: number;
 }
 
-/** Heavy switch thud: a dropping low tone and a dull noise knock. */
-function thud(ctx: AudioContext): void {
-  const at = ctx.currentTime;
-  const body = ctx.createOscillator();
-  body.type = 'sine';
-  body.frequency.setValueAtTime(96, at);
-  body.frequency.exponentialRampToValueAtTime(42, at + 0.14);
-  body.connect(envelope(ctx, at, 0.22, 0.18)).connect(ctx.destination);
-  body.start(at);
-  body.stop(at + 0.2);
-
-  const knock = noiseSource(ctx, 0.05);
-  const low = ctx.createBiquadFilter();
-  low.type = 'lowpass';
-  low.frequency.value = 700;
-  knock.connect(low).connect(envelope(ctx, at, 0.12, 0.05)).connect(ctx.destination);
-  knock.start(at);
+function tone(ctx: AudioContext, spec: ToneSpec): void {
+  const oscillator = ctx.createOscillator();
+  oscillator.type = spec.type;
+  oscillator.frequency.setValueAtTime(spec.from, spec.at);
+  if (spec.to !== undefined) oscillator.frequency.exponentialRampToValueAtTime(spec.to, spec.at + spec.seconds * 0.8);
+  oscillator.connect(envelope(ctx, spec.at, spec.peak, spec.seconds)).connect(ctx.destination);
+  oscillator.start(spec.at);
+  oscillator.stop(spec.at + spec.seconds + 0.02);
 }
 
-/** Low copper chime: a bell with a deep fundamental and two quiet inharmonic partials. */
-function chime(ctx: AudioContext): void {
-  const at = ctx.currentTime;
-  const partials: ReadonlyArray<readonly [ratio: number, peak: number, seconds: number]> = [
-    [1, 0.11, 1.9],
-    [2.76, 0.05, 1.2],
-    [5.4, 0.02, 0.7],
-  ];
-  for (const [ratio, peak, seconds] of partials) {
-    const bell = ctx.createOscillator();
-    bell.type = 'sine';
-    bell.frequency.value = 196 * ratio;
-    bell.connect(envelope(ctx, at, peak, seconds)).connect(ctx.destination);
-    bell.start(at);
-    bell.stop(at + seconds + 0.05);
+interface BurstSpec {
+  readonly at: number;
+  readonly seconds: number;
+  readonly peak: number;
+  readonly filter: BiquadFilterType;
+  readonly frequency: number;
+  readonly q?: number;
+}
+
+/** Filtered noise with a fast decay: the "tick" of every mechanical cue. */
+function burst(ctx: AudioContext, spec: BurstSpec): void {
+  const source = noiseSource(ctx, spec.seconds + 0.02);
+  const filter = ctx.createBiquadFilter();
+  filter.type = spec.filter;
+  filter.frequency.value = spec.frequency;
+  filter.Q.value = spec.q ?? 1;
+  source.connect(filter).connect(envelope(ctx, spec.at, spec.peak, spec.seconds)).connect(ctx.destination);
+  source.start(spec.at);
+}
+
+// ---------------------------------------------------------------------------
+// Cues
+// ---------------------------------------------------------------------------
+
+/** Two-layer keycap clack: a bright plastic tick on top, then the low bottom-out knock of the stem. */
+function clack(ctx: AudioContext, at: number = ctx.currentTime): void {
+  burst(ctx, { at, seconds: 0.035, peak: 0.09, filter: 'bandpass', frequency: 3200, q: 0.9 });
+  burst(ctx, { at: at + 0.012, seconds: 0.05, peak: 0.07, filter: 'lowpass', frequency: 900 });
+  tone(ctx, { type: 'sine', from: 210, to: 100, at: at + 0.008, peak: 0.1, seconds: 0.07 });
+}
+
+/** Paper feed: a quick ratchet of five ticks, each a little softer than the last. */
+function feed(ctx: AudioContext, at: number): void {
+  for (let i = 0; i < 5; i += 1) {
+    const start = at + i * 0.03;
+    burst(ctx, { at: start, seconds: 0.012, peak: 0.055 - i * 0.008, filter: 'highpass', frequency: 4200 });
+    tone(ctx, { type: 'square', from: 2300 + i * 40, at: start, peak: 0.008, seconds: 0.014 });
   }
 }
 
-const CUES: Readonly<Record<SoundCue, (ctx: AudioContext) => void>> = { clack, thud, chime };
+/** A committed entry: the keycap clack, then the receipt paper feeding. */
+function commit(ctx: AudioContext): void {
+  const at = ctx.currentTime;
+  clack(ctx, at);
+  feed(ctx, at + 0.07);
+}
+
+/** Metallic coin clink: a hard transient and ringing inharmonic partials, then a second coin touching the first. */
+function clink(ctx: AudioContext): void {
+  const at = ctx.currentTime;
+  const strikes: ReadonlyArray<readonly [offset: number, base: number, peak: number]> = [
+    [0, 2870, 0.085],
+    [0.075, 3320, 0.06],
+  ];
+  for (const [offset, base, peak] of strikes) {
+    const start = at + offset;
+    burst(ctx, { at: start, seconds: 0.012, peak: peak * 0.9, filter: 'highpass', frequency: 6000 });
+    tone(ctx, { type: 'sine', from: base, at: start, peak, seconds: 0.34 });
+    tone(ctx, { type: 'sine', from: base * 1.5, at: start, peak: peak * 0.6, seconds: 0.22 });
+    tone(ctx, { type: 'sine', from: base * 2.31, at: start, peak: peak * 0.3, seconds: 0.12 });
+  }
+}
+
+/** Heavy cash-drawer thud: a low body drop, a slam of dull noise, the rail rattling, and a small bell. */
+function drawer(ctx: AudioContext): void {
+  const at = ctx.currentTime;
+  tone(ctx, { type: 'sine', from: 118, to: 36, at, peak: 0.28, seconds: 0.3 });
+  burst(ctx, { at, seconds: 0.09, peak: 0.16, filter: 'lowpass', frequency: 800 });
+  burst(ctx, { at: at + 0.1, seconds: 0.05, peak: 0.05, filter: 'bandpass', frequency: 1900, q: 4 });
+  burst(ctx, { at: at + 0.15, seconds: 0.04, peak: 0.035, filter: 'bandpass', frequency: 2300, q: 4 });
+  tone(ctx, { type: 'sine', from: 2200, at: at + 0.17, peak: 0.03, seconds: 0.4 });
+}
+
+/** Heavy switch thud for the demo and merge keys: a dropping low tone and a dull noise knock. */
+function thud(ctx: AudioContext): void {
+  const at = ctx.currentTime;
+  tone(ctx, { type: 'sine', from: 96, to: 42, at, peak: 0.22, seconds: 0.2 });
+  burst(ctx, { at, seconds: 0.05, peak: 0.12, filter: 'lowpass', frequency: 700 });
+}
+
+/**
+ * Resonant copper chord when a merge ends: three bell notes strummed 45 ms apart. Each note is a
+ * fundamental, a slightly detuned twin that makes it beat, and two quiet inharmonic partials.
+ */
+function chime(ctx: AudioContext): void {
+  const at = ctx.currentTime;
+  const notes: readonly number[] = [164.81, 246.94, 329.63];
+  notes.forEach((base, index) => {
+    const start = at + index * 0.045;
+    const level = 0.075 - index * 0.012;
+    const partials: ReadonlyArray<readonly [ratio: number, peak: number, seconds: number]> = [
+      [1, level, 2.6],
+      [1.004, level * 0.7, 2.4],
+      [2.76, level * 0.4, 1.4],
+      [5.4, level * 0.15, 0.8],
+    ];
+    for (const [ratio, peak, seconds] of partials) {
+      tone(ctx, { type: 'sine', from: base * ratio, at: start, peak, seconds });
+    }
+  });
+}
+
+const CUES: Readonly<Record<SoundCue, (ctx: AudioContext) => void>> = { clack, commit, clink, drawer, thud, chime };
 
 export function playCue(cue: SoundCue): void {
   if (muted) return;

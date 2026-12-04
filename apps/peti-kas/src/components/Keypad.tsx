@@ -16,9 +16,11 @@ const TYPE_OPTIONS: ReadonlyArray<{ readonly value: LedgerEntryType; readonly la
   { value: 'expense', label: 'Expense' },
 ];
 
-export function Keypad({ pad }: { pad: KeypadState }) {
+/** `compact` shortens every key to 48 px for a Ritual Stage handset; the phone layout keeps the full 60 px keys. */
+export function Keypad({ pad, compact = false }: { pad: KeypadState; compact?: boolean }) {
   const noteId = useId();
   const amount = pad.digits === '' ? 0 : Number(pad.digits);
+  const size = compact ? 'padCompact' : 'pad';
 
   return (
     <div className="flex flex-col gap-2">
@@ -64,10 +66,11 @@ export function Keypad({ pad }: { pad: KeypadState }) {
 
       <div className="grid grid-cols-4 grid-rows-4 gap-2">
         {DIGIT_KEYS.map((digit) => (
-          <Key key={digit} legend={digit} aria-label={digit} onClick={() => pad.press(digit)} />
+          <Key key={digit} size={size} legend={digit} aria-label={digit} onClick={() => pad.press(digit)} />
         ))}
-        <Key legend={<BackspaceGlyph />} aria-label="Backspace" onClick={pad.backspace} className="col-start-4 row-start-1" />
+        <Key size={size} legend={<BackspaceGlyph />} aria-label="Backspace" onClick={pad.backspace} className="col-start-4 row-start-1" />
         <Key
+          size={size}
           tone="inverted"
           disabled={!pad.canCommit}
           aria-label="Commit entry"

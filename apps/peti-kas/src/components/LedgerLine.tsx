@@ -4,6 +4,7 @@ import { attempt } from '../commands';
 import { engine } from '../engine';
 import { effectiveNote, formatRupiah, formatTime, signedAmount } from '../format';
 import { playCue } from '../sound';
+import { GremlinMark } from './FolkloreArt';
 import { CaretGlyph, DiamondGlyph, NoteGlyph } from './Glyphs';
 import { Key } from './Key';
 
@@ -19,11 +20,13 @@ interface LedgerLineProps {
   conflicted: boolean;
   open: boolean;
   onToggle: () => void;
+  /** Called once a Void command succeeds on this line. */
+  onVoided?: () => void;
 }
 
 const ETCH = 'font-sans text-xs font-medium tracking-widest uppercase';
 
-export function LedgerLine({ peer, entry, conflicted, open, onToggle }: LedgerLineProps) {
+export function LedgerLine({ peer, entry, conflicted, open, onToggle, onVoided }: LedgerLineProps) {
   const trayId = useId();
   const draftId = useId();
   const [editing, setEditing] = useState(false);
@@ -61,8 +64,12 @@ export function LedgerLine({ peer, entry, conflicted, open, onToggle }: LedgerLi
   };
 
   const toggleVoid = async (): Promise<void> => {
-    playCue('clack');
-    setMessage(await attempt(() => engine.editLedgerMeta(peer, entry.id, { voided: !entry.voided })));
+    const voiding = !entry.voided;
+    // Voiding rings the coin the gremlin snatches; restoring is a plain key.
+    playCue(voiding ? 'clink' : 'clack');
+    const failure = await attempt(() => engine.editLedgerMeta(peer, entry.id, { voided: voiding }));
+    setMessage(failure);
+    if (failure === null && voiding) onVoided?.();
   };
 
   return (
@@ -72,9 +79,12 @@ export function LedgerLine({ peer, entry, conflicted, open, onToggle }: LedgerLi
           <span className="flex items-center gap-2 text-base leading-6">
             <span className={`truncate ${struck}`}>{note === '' ? 'No note' : note}</span>
             {entry.voided ? (
-              <span className={`shrink-0 -rotate-3 rounded-xs border-2 border-ink-carbon px-1 leading-4 motion-safe:animate-stamp ${ETCH}`}>
-                Void
-              </span>
+              <>
+                <span className={`shrink-0 -rotate-3 rounded-xs border-2 border-ink-carbon px-1 leading-4 motion-safe:animate-stamp ${ETCH}`}>
+                  Void
+                </span>
+                <GremlinMark surface="paper" className="h-6" />
+              </>
             ) : null}
           </span>
           <span className="flex items-center gap-2 text-xs leading-4 whitespace-nowrap">

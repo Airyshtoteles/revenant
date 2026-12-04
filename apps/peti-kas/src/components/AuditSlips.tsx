@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ConflictResolutionRecord, DevicePeerId, LedgerEntry } from '@revenant/core';
 import { effectiveNote, formatRupiah, PEER_NAME, viewConflict } from '../format';
+import { GremlinMark } from './FolkloreArt';
 import { DiamondGlyph } from './Glyphs';
 import type { Surface } from './SoulMark';
 import { TearEdge } from './TearEdge';
@@ -54,6 +55,7 @@ function Slip({ record, entries, surface, fresh }: { record: ConflictResolutionR
             <DiamondGlyph className="size-6" />
             <span className="font-sans text-base font-medium tracking-widest uppercase">Conflict</span>
           </span>
+          <GremlinMark surface={surface} className="h-8" />
           <span className="ml-auto font-mono text-xs">{record.id}</span>
         </header>
         <p className="text-base leading-6">

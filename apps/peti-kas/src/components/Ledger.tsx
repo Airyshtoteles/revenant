@@ -11,9 +11,11 @@ interface LedgerProps {
   entries: readonly LedgerEntry[];
   /** Ids of the ledger lines that a conflict record names. */
   conflictedIds: ReadonlySet<string>;
+  /** Called once a Void command succeeds on one of the lines. */
+  onVoided?: () => void;
 }
 
-export function Ledger({ peer, entries, conflictedIds }: LedgerProps) {
+export function Ledger({ peer, entries, conflictedIds, onVoided }: LedgerProps) {
   const [openId, setOpenId] = useState<string | null>(null);
   // Snapshots are frozen: copy before reversing.
   const latestFirst = [...entries].reverse();
@@ -28,6 +30,7 @@ export function Ledger({ peer, entries, conflictedIds }: LedgerProps) {
           conflicted={conflictedIds.has(entry.id)}
           open={openId === entry.id}
           onToggle={() => setOpenId(openId === entry.id ? null : entry.id)}
+          onVoided={onVoided}
         />
       ))}
     </ol>

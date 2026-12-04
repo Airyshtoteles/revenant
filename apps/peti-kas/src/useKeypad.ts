@@ -52,7 +52,7 @@ export function useKeypad(peer: DevicePeerId): KeypadState {
 
   const commit = async (): Promise<void> => {
     if (!canCommit) return;
-    playCue('clack');
+    playCue('commit');
     const message = await attempt(() => engine.appendLedgerEntry(peer, { amount: Number(digits), type, note: note.trim() }));
     if (message === null) {
       setDigits('');

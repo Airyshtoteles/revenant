@@ -3,6 +3,7 @@ import type { ConflictResolutionRecord, DevicePeerId, PatrolCheckpoint } from '@
 import { PEER_NAME, viewConflict } from '../format';
 import { DiamondGlyph } from './Glyphs';
 import { Rivets, TopHighlight } from './Faceplate';
+import { ProwlerMark } from './FolkloreArt';
 
 // Conflict verdict plates: one enamel plate per resolved conflict, in dark inks. Each plate carries
 // the crimson Conflict diamond, both values, both logical clocks, the winning device, and the
@@ -47,6 +48,7 @@ function Plate({ record, posts, fresh }: { record: ConflictResolutionRecord; pos
             <DiamondGlyph className="size-6" />
             <span className="font-sans text-base font-medium tracking-widest uppercase">Conflict</span>
           </span>
+          <ProwlerMark className="h-8" />
           <span className="ml-auto font-mono text-xs">{record.id}</span>
         </header>
         <p className="text-base leading-6">

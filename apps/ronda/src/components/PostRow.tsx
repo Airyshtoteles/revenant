@@ -5,6 +5,7 @@ import { engine } from '../engine';
 import { formatTime, STATUS_LABEL } from '../format';
 import { playCue } from '../sound';
 import { CheckpointMark } from './CheckpointMark';
+import { ProwlerMark } from './FolkloreArt';
 import { DiamondGlyph, NoteGlyph } from './Glyphs';
 import { Key } from './Key';
 import { RadioDial } from './RadioDial';
@@ -29,9 +30,11 @@ interface PostRowProps {
   conflicted: boolean;
   open: boolean;
   onToggle: () => void;
+  /** Called once an Alert is logged on this post. */
+  onAlert?: () => void;
 }
 
-export function PostRow({ peer, post, conflicted, open, onToggle }: PostRowProps) {
+export function PostRow({ peer, post, conflicted, open, onToggle, onAlert }: PostRowProps) {
   const trayId = useId();
   const noteId = useId();
   const [status, setStatus] = useState<CheckpointStatus>(post.status);
@@ -60,6 +63,11 @@ export function PostRow({ peer, post, conflicted, open, onToggle }: PostRowProps
     setMessage(failure);
     if (failure === null) {
       playCue('relay');
+      // An Alert brings out the Night Prowler, with a whisper behind the relay click.
+      if (patch.status === 'alert') {
+        playCue('whisper');
+        onAlert?.();
+      }
       onToggle();
     }
   };
@@ -80,6 +88,7 @@ export function PostRow({ peer, post, conflicted, open, onToggle }: PostRowProps
             ) : null}
           </span>
         </span>
+        {post.status === 'alert' ? <ProwlerMark className="h-8" /> : null}
         <CheckpointMark status={post.status} />
       </button>
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { DevicePeerId, EngineSnapshot } from '@revenant/core';
 import { conflictsText, PEER_NAME } from '../format';
 import { playCue } from '../sound';
+import { startResonance, stopResonance } from '../sound';
 import { useEngineSnapshot } from '../useEngineSnapshot';
 
 // One polite live region for state changes, plus the low copper chime when a merge completes. Both
@@ -43,7 +44,12 @@ export function StatusAnnouncer({ peers }: { peers: readonly DevicePeerId[] }) {
     const before = previous.current;
     previous.current = snapshot;
     if (before === snapshot) return;
-    if (before.mergeRitualInProgress && !snapshot.mergeRitualInProgress) playCue('chime');
+    // The copper resonance holds for the length of the ritual and gives way to the chime when it ends.
+    if (!before.mergeRitualInProgress && snapshot.mergeRitualInProgress) startResonance();
+    if (before.mergeRitualInProgress && !snapshot.mergeRitualInProgress) {
+      stopResonance();
+      playCue('chime');
+    }
     const lines = describeChange(before, snapshot, peers);
     if (lines.length === 0) return;
     const added = lines.map((text) => ({ id: nextId.current++, text }));

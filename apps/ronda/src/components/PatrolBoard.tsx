@@ -10,9 +10,11 @@ interface PatrolBoardProps {
   posts: readonly PatrolCheckpoint[];
   /** Ids of the posts that a conflict record names. */
   conflictedIds: ReadonlySet<string>;
+  /** Called once an Alert is logged on one of the posts. */
+  onAlert?: () => void;
 }
 
-export function PatrolBoard({ peer, posts, conflictedIds }: PatrolBoardProps) {
+export function PatrolBoard({ peer, posts, conflictedIds, onAlert }: PatrolBoardProps) {
   const [openId, setOpenId] = useState<string | null>(null);
 
   return (
@@ -25,6 +27,7 @@ export function PatrolBoard({ peer, posts, conflictedIds }: PatrolBoardProps) {
           conflicted={conflictedIds.has(post.id)}
           open={openId === post.id}
           onToggle={() => setOpenId(openId === post.id ? null : post.id)}
+          onAlert={onAlert}
         />
       ))}
     </ol>

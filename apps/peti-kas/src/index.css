@@ -75,6 +75,13 @@
   --animate-halo-breathe: halo-breathe 1.2s ease-in-out infinite;
   --animate-pulse-ab: pulse-ab 1.2s linear infinite;
   --animate-pulse-ba: pulse-ba 1.2s linear infinite;
+  /* Folklore art and the conduit frame. One-shot, except the two conduit pulses (a Merge Ritual loop).
+     Every keyframe animates transform and opacity only, and every use sits behind motion-safe:. */
+  --animate-gremlin-slam: gremlin-slam 2s ease-out both;
+  --animate-materialize: materialize 1.6s ease-out both;
+  --animate-seal: seal 240ms ease-out both;
+  --animate-conduit-ab: conduit-ab 1.2s linear infinite;
+  --animate-conduit-ba: conduit-ba 1.2s linear infinite;
 
   @keyframes stamp {
     from {
@@ -111,6 +118,82 @@
     }
     to {
       transform: translateX(-50%);
+    }
+  }
+
+  /* The gremlin slams onto the slip like a rubber stamp, holds, and fades by the 2 s mark. */
+  @keyframes gremlin-slam {
+    0% {
+      transform: scale(1.6) rotate(-10deg);
+      opacity: 0;
+    }
+    12% {
+      transform: scale(1) rotate(-4deg);
+      opacity: 0.92;
+    }
+    18%,
+    78% {
+      transform: scale(1) rotate(0deg);
+      opacity: 0.92;
+    }
+    100% {
+      transform: scale(1) rotate(0deg);
+      opacity: 0;
+    }
+  }
+
+  /* The Lady Wraith fades up behind the conduit. The end opacity is the subtle resting level. */
+  @keyframes materialize {
+    from {
+      transform: scale(0.97);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1);
+      opacity: 0.22;
+    }
+  }
+
+  /* The settled seal lands in 240 ms. */
+  @keyframes seal {
+    from {
+      transform: scale(1.6);
+      opacity: 0;
+    }
+    to {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+
+  /* SVG pulses run the length of the tube in user units: 164 is the 200 wide tube less the 36 wide bar. */
+  @keyframes conduit-ab {
+    0% {
+      transform: translateX(0);
+      opacity: 0;
+    }
+    12%,
+    88% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(164px);
+      opacity: 0;
+    }
+  }
+
+  @keyframes conduit-ba {
+    0% {
+      transform: translateX(0);
+      opacity: 0;
+    }
+    12%,
+    88% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(-164px);
+      opacity: 0;
     }
   }
 }

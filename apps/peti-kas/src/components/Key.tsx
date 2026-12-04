@@ -5,7 +5,7 @@ import type { Surface } from './SoulMark';
 // face drops 2 px in 60 ms and the base stays put. A latched key (a chosen radio) rests 2 px down.
 
 type Tone = 'face' | 'inverted';
-type Size = 'pad' | 'plate';
+type Size = 'pad' | 'padCompact' | 'plate';
 
 const FACE: Readonly<Record<Surface, Readonly<Record<Tone, string>>>> = {
   paper: {
@@ -23,14 +23,17 @@ const BASE: Readonly<Record<Surface, string>> = {
   dark: 'bg-ink-aluminum/30',
 };
 
-// pad: calculator legend, 56 px face on a 4 px base. plate: etched label, 44 px face on a 4 px base.
+// pad: calculator legend, 56 px face on a 4 px base. padCompact: the same legend on a 44 px face, used
+// inside a Ritual Stage handset so the ledger keeps room above the dock. plate: etched label, 44 px face.
 const KEY_HEIGHT: Readonly<Record<Size, string>> = {
   pad: 'min-h-15',
+  padCompact: 'min-h-12',
   plate: 'min-h-12',
 };
 
 const LEGEND: Readonly<Record<Size, string>> = {
   pad: 'font-mono text-2xl font-medium tabular-nums',
+  padCompact: 'font-mono text-2xl font-medium tabular-nums',
   plate: 'px-2 font-sans text-xs font-medium tracking-widest uppercase',
 };
 

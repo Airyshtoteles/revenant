@@ -7,7 +7,9 @@ import { useEngineSnapshot } from '../useEngineSnapshot';
 import { useKeypad } from '../useKeypad';
 import { AuditSlips } from './AuditSlips';
 import { LedgerMark, NoteGlyph } from './Glyphs';
+import { GremlinStamp } from './FolkloreArt';
 import { Key } from './Key';
+import { KeyHint } from './KeyHint';
 import { Keypad } from './Keypad';
 import { Ledger } from './Ledger';
 import { SignalLever } from './SignalLever';
@@ -27,17 +29,20 @@ interface LayoutLook {
   readonly status: string;
   readonly ledger: string;
   readonly dock: string;
+  readonly balance: string;
   readonly title: string;
 }
 
-// The device screen is compact (no tagline, a shorter state row) so the ledger keeps room above the dock.
+// The device screen is compact (no tagline, a shorter state row, a tighter dock with 48 px keys) so the
+// ledger keeps room for three or four 48 px rows above the pinned balance.
 const LAYOUT: Readonly<Record<HandsetLayout, LayoutLook>> = {
   page: {
     root: 'mx-auto w-full max-w-90 flex-1 border-x border-ink-carbon/30',
     header: 'px-4 pt-3 pb-2',
     status: 'min-h-11 py-2',
     ledger: '',
-    dock: 'sticky bottom-0 z-20',
+    dock: 'sticky bottom-0 z-20 px-4 pt-2 pb-3',
+    balance: 'mb-2',
     title: 'text-3xl leading-9',
   },
   device: {
@@ -45,7 +50,8 @@ const LAYOUT: Readonly<Record<HandsetLayout, LayoutLook>> = {
     header: 'px-4 pt-2 pb-1',
     status: 'py-1',
     ledger: 'min-h-0 flex-1 overflow-y-auto',
-    dock: 'shrink-0',
+    dock: 'shrink-0 px-4 pt-1 pb-2',
+    balance: 'mb-1',
     title: 'text-2xl leading-8',
   },
 };
@@ -62,9 +68,16 @@ export function Handset({ peer, layout }: HandsetProps) {
   const pad = useKeypad(peer);
   const root = useRef<HTMLElement>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // The Coin-Snatcher Gremlin slams onto this slip when a line is voided and when this handset drops to Undead.
+  const [stampKey, setStampKey] = useState(0);
 
   const self = snapshot.peers[peer];
   const undead = self.soulState === 'undead';
+  const wasUndead = useRef(undead);
+  useEffect(() => {
+    if (undead && !wasUndead.current) setStampKey((key) => key + 1);
+    wasUndead.current = undead;
+  }, [undead]);
   const conflictedIds = new Set(
     snapshot.conflictAuditLog.filter((record) => record.entityType === 'ledger-entry').map((record) => record.entityId),
   );
@@ -110,6 +123,8 @@ export function Handset({ peer, layout }: HandsetProps) {
         }`}
       />
 
+      <GremlinStamp stampKey={stampKey} />
+
       <TearEdge side="top" />
       <header className={look.header}>
         <div className="flex items-center gap-3">
@@ -119,18 +134,23 @@ export function Handset({ peer, layout }: HandsetProps) {
         {layout === 'page' ? <p className={`mt-1 ${ETCH}`}>Offline Night-Market Cashbox</p> : null}
       </header>
 
+      {/* The Signal switch sits right under the title on the phone layout, so it is in view after the demo
+          loads. The Ritual Stage puts the same switch above each device frame. */}
+      {layout === 'page' ? (
+        <div className="border-t border-ink-carbon/15 px-4 py-2">
+          <SignalLever
+            peer={peer}
+            up={!undead}
+            surface="paper"
+            lockedReason={snapshot.mergeRitualInProgress ? 'Merge running' : null}
+            onToggle={(nextUp) => void moveSignal(nextUp)}
+          />
+        </div>
+      ) : null}
+
       <div className={`flex flex-col gap-1 border-t border-ink-carbon/15 px-4 ${look.status}`}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <SoulMark state={self.soulState} surface="paper" label={soulLabel(self.soulState, self.pendingOpsCount)} />
-          {layout === 'page' ? (
-            <SignalLever
-              peer={peer}
-              up={!undead}
-              surface="paper"
-              lockedReason={snapshot.mergeRitualInProgress ? 'Merge running' : null}
-              onToggle={(nextUp) => void moveSignal(nextUp)}
-            />
-          ) : null}
         </div>
         {self.pendingOpsCount > 0 && self.soulState === 'alive' ? (
           <p className="text-base leading-6">
@@ -139,7 +159,18 @@ export function Handset({ peer, layout }: HandsetProps) {
         ) : null}
         {layout === 'page' && anyPending ? (
           <div className="flex items-center gap-2 pt-1">
-            <Key size="plate" legend="Merge" disabled={blocked !== null} onClick={() => void merge()} />
+            <Key
+              size="plate"
+              aria-keyshortcuts="Alt+M"
+              legend={
+                <>
+                  Merge
+                  <KeyHint keys="Alt+M" />
+                </>
+              }
+              disabled={blocked !== null}
+              onClick={() => void merge()}
+            />
             {blocked === null ? null : (
               <p className="flex items-center gap-1 text-base leading-5">
                 <NoteGlyph />
@@ -158,7 +189,12 @@ export function Handset({ peer, layout }: HandsetProps) {
       </div>
 
       <div className={`border-t border-ink-carbon/15 ${look.ledger}`}>
-        <Ledger peer={peer} entries={self.ledgerEntries} conflictedIds={conflictedIds} />
+        <Ledger
+          peer={peer}
+          entries={self.ledgerEntries}
+          conflictedIds={conflictedIds}
+          onVoided={() => setStampKey((key) => key + 1)}
+        />
         {layout === 'page' && snapshot.conflictAuditLog.length > 0 ? (
           <section aria-label="Conflict audit" className="flex flex-col gap-3 px-4 py-4">
             <h2 className={ETCH}>Conflict audit</h2>
@@ -167,9 +203,9 @@ export function Handset({ peer, layout }: HandsetProps) {
         ) : null}
       </div>
 
-      <div className={`border-t-2 border-ink-carbon bg-surface-paper px-4 pt-2 pb-3 ${look.dock}`}>
+      <div className={`border-t-2 border-ink-carbon bg-surface-paper ${look.dock}`}>
         <div aria-hidden="true" className="mb-1 h-1 border-y border-ink-carbon" />
-        <div className="mb-2 flex items-center justify-between gap-3">
+        <div className={`flex items-center justify-between gap-3 ${look.balance}`}>
           <p className={`flex flex-col leading-4 ${ETCH}`}>
             <span>Balance</span>
             <span>{converged ? 'Converged' : 'Local'}</span>
@@ -178,7 +214,7 @@ export function Handset({ peer, layout }: HandsetProps) {
             {formatRupiah(ledgerBalance(self.ledgerEntries))}
           </data>
         </div>
-        <Keypad pad={pad} />
+        <Keypad pad={pad} compact={layout === 'device'} />
       </div>
     </section>
   );
